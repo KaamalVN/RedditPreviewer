@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reddit Previewer Tool</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Marked.js for Markdown Parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <!-- DOMPurify for Sanitization -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+    
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Tailwind Config for Custom Colors -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        reddit: {
+                            orange: '#FF4500',
+                            blue: '#0079D3',
+                            lightBg: '#DAE0E6',
+                            darkBg: '#030303',
+                            darkCard: '#1A1A1B',
+                            darkBorder: '#343536',
+                            textGray: '#787C7E',
+                            darkTextGray: '#818384',
+                            hoverGray: '#f8f9fa',
+                            darkHoverGray: '#272729'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['"IBM Plex Sans"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap');
+
+        body {
+            font-family: 'IBM Plex Sans', sans-serif;
+        }
+
+        /* Markdown Styles to match Reddit */
+        .md-content h1 { font-size: 1.5em; font-weight: 600; margin-bottom: 0.5em; margin-top: 1em; }
+        .md-content h2 { font-size: 1.3em; font-weight: 600; margin-bottom: 0.5em; margin-top: 1em; }
+        .md-content h3 { font-size: 1.1em; font-weight: 600; margin-bottom: 0.5em; margin-top: 1em; }
+        .md-content p { margin-bottom: 0.8em; line-height: 1.5; }
+        .md-content a { color: #0079D3; text-decoration: none; }
+        .md-content a:hover { text-decoration: underline; }
+        .md-content ul { list-style-type: disc; padding-left: 2em; margin-bottom: 0.8em; }
+        .md-content ol { list-style-type: decimal; padding-left: 2em; margin-bottom: 0.8em; }
+        .md-content blockquote { border-left: 4px solid #343536; padding-left: 1em; margin-left: 0; color: #787C7E; margin-bottom: 0.8em; }
+        .md-content code { background-color: rgba(135, 138, 140, 0.1); padding: 2px 4px; border-radius: 4px; font-family: monospace; font-size: 0.9em; color: #FF006D; }
+        .md-content pre { background-color: #f6f7f8; padding: 10px; border-radius: 4px; overflow-x: auto; margin-bottom: 0.8em; }
+        .md-content pre code { background-color: transparent; color: inherit; padding: 0; }
+        /* Image Styling */
+        .md-content img { max-width: 100%; height: auto; border-radius: 8px; margin: 10px 0; display: block; border: 1px solid rgba(0,0,0,0.1); }
+        
+        .dark .md-content pre { background-color: #272729; }
+        .dark .md-content code { color: #D7DADD; background-color: rgba(255, 255, 255, 0.1); }
+        .dark .md-content blockquote { border-left-color: #818384; color: #D7DADD; }
+        .dark .md-content a { color: #4FBCFF; }
+        .dark .md-content img { border-color: #343536; }
+
+
+        /* Spoiler Tag Logic */
+        .spoiler {
+            background-color: #575757;
+            color: #575757;
+            cursor: pointer;
+            border-radius: 2px;
+            padding: 0 2px;
+            transition: 0.2s;
+        }
+        .spoiler.revealed {
+            background-color: transparent;
+            color: inherit;
+        }
+        .light .spoiler { background-color: #545452; color: #545452; }
+        .light .spoiler.revealed { color: inherit; background-color: rgba(0,0,0,0.05); }
+
+        /* Custom Scrollbar for editor */
+        textarea::-webkit-scrollbar { width: 8px; }
+        textarea::-webkit-scrollbar-track { background: transparent; }
+        textarea::-webkit-scrollbar-thumb { background: #ccc; border-radius: 4px; }
+        textarea::-webkit-scrollbar-thumb:hover { background: #bbb; }
+        .dark textarea::-webkit-scrollbar-thumb { background: #343536; }
+        .dark textarea::-webkit-scrollbar-thumb:hover { background: #4a4a4b; }
+    </style>
+</head>
+<!-- Responsive Body: Natural scroll on mobile, Fixed screen on Desktop (md) -->
+<body class="bg-reddit-lightBg dark:bg-reddit-darkBg text-black dark:text-[#D7DADC] transition-colors duration-200 min-h-screen flex flex-col md:h-screen md:overflow-hidden">
+
+    <!-- Navbar -->
+    <header class="h-12 bg-white dark:bg-reddit-darkCard border-b border-gray-200 dark:border-reddit-darkBorder flex items-center px-4 justify-between shrink-0 z-50 sticky top-0 md:static">
+        <div class="flex items-center gap-2 lg:w-[260px]">
+            <div class="text-3xl text-reddit-orange">
+                <i class="fa-solid fa-hashtag"></i>
+            </div>
+            <!-- Hide text on small screens, show on lg -->
+            <span class="hidden lg:block font-bold text-xl tracking-tight dark:text-white">Reddit Previewer</span>
+        </div>
+
+        <!-- Fake Search Bar (Hidden on Mobile) -->
+        <div class="hidden sm:flex flex-1 max-w-2xl px-4">
+            <div class="w-full bg-gray-100 dark:bg-[#272729] rounded-full h-9 flex items-center px-4 border border-transparent hover:border-blue-500 hover:bg-white dark:hover:bg-[#272729] dark:hover:border-gray-500 transition-all cursor-text group">
+                <i class="fa-solid fa-magnifying-glass text-gray-400 dark:text-gray-500 mr-2 group-hover:text-black dark:group-hover:text-gray-300"></i>
+                <span class="text-sm text-gray-400 dark:text-gray-500 select-none">Search Reddit</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3 lg:w-[260px] justify-end">
+            <button id="themeToggle" class="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#272729] transition-colors text-xl">
+                <i class="fa-solid fa-moon dark:hidden"></i>
+                <i class="fa-solid fa-sun hidden dark:block text-yellow-500"></i>
+            </button>
+            <button class="bg-reddit-orange hover:bg-orange-600 text-white font-bold py-1.5 px-4 rounded-full text-sm transition-colors">
+                Log In
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <!-- Flex Column on Mobile, Row on Desktop -->
+    <main class="flex-1 flex flex-col md:flex-row md:overflow-hidden">
+        
+        <!-- Left Pane: Editor -->
+        <!-- Min-height on mobile to ensure it's usable, Full height on desktop -->
+        <div class="w-full md:w-1/2 flex flex-col border-r border-gray-200 dark:border-reddit-darkBorder bg-white dark:bg-[#1A1A1B] z-10 min-h-[500px] md:min-h-0 md:h-full">
+            <!-- Toolbar -->
+            <div class="p-3 border-b border-gray-200 dark:border-reddit-darkBorder flex flex-wrap gap-2 items-center bg-gray-50 dark:bg-[#1A1A1B]">
+                <div class="flex bg-gray-200 dark:bg-[#272729] rounded p-1 gap-1">
+                    <button onclick="setMode('post')" id="btn-mode-post" class="px-3 py-1 text-sm font-medium rounded shadow bg-white dark:bg-gray-600 text-black dark:text-white transition-all">Post</button>
+                    <button onclick="setMode('comment')" id="btn-mode-comment" class="px-3 py-1 text-sm font-medium rounded text-gray-600 dark:text-gray-400 hover:bg-gray-300 dark:hover:bg-gray-700 transition-all">Comment</button>
+                </div>
+                <div class="w-px h-6 bg-gray-300 dark:bg-gray-700 mx-2"></div>
+                <!-- Markdown Tools -->
+                <div class="flex gap-1 items-center overflow-x-auto pb-1 md:pb-0">
+                    <!-- History Buttons -->
+                    <div class="flex gap-1 mr-2 border-r border-gray-300 dark:border-gray-600 pr-2">
+                        <button onclick="triggerUndo()" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Undo (Ctrl+Z)"><i class="fa-solid fa-rotate-left"></i></button>
+                        <button onclick="triggerRedo()" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Redo (Ctrl+Y)"><i class="fa-solid fa-rotate-right"></i></button>
+                    </div>
+
+                    <button onclick="insertMD('**', '**')" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Bold (Ctrl+B)"><i class="fa-solid fa-bold"></i></button>
+                    <button onclick="insertMD('*', '*')" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Italic (Ctrl+I)"><i class="fa-solid fa-italic"></i></button>
+                    <button onclick="insertMD('[', '](url)')" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Link (Ctrl+K)"><i class="fa-solid fa-link"></i></button>
+                    <button onclick="insertImage()" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Image"><i class="fa-regular fa-image"></i></button>
+                    <button onclick="insertMD('>!','!<')" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Spoiler"><i class="fa-solid fa-eye-slash"></i></button>
+                    <button onclick="insertMD('`','`')" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Inline Code"><i class="fa-solid fa-code"></i></button>
+                    <button onclick="insertMD('\n> ','')" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Quote"><i class="fa-solid fa-quote-right"></i></button>
+                    <button onclick="insertMD('\n# ','')" class="w-8 h-8 shrink-0 rounded hover:bg-gray-200 dark:hover:bg-[#272729] flex items-center justify-center text-gray-700 dark:text-gray-300" title="Heading"><i class="fa-solid fa-heading"></i></button>
+                </div>
+            </div>
+
+            <!-- Inputs -->
+            <div class="p-4 flex flex-col gap-4 flex-1 overflow-y-auto min-h-0">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Subreddit (r/...)</label>
+                        <input type="text" id="input-sub" value="webdev" class="w-full bg-gray-50 dark:bg-[#272729] border border-gray-200 dark:border-gray-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-reddit-blue dark:text-white" oninput="updatePreview()">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Username (u/...)</label>
+                        <input type="text" id="input-user" value="preview_user" class="w-full bg-gray-50 dark:bg-[#272729] border border-gray-200 dark:border-gray-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-reddit-blue dark:text-white" oninput="updatePreview()">
+                    </div>
+                </div>
+                
+                <div id="post-meta-inputs" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Post Title</label>
+                        <textarea id="input-title" rows="2" class="w-full bg-gray-50 dark:bg-[#272729] border border-gray-200 dark:border-gray-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-reddit-blue dark:text-white resize-none" oninput="updatePreview()">My Awesome Project Update</textarea>
+                    </div>
+
+                    <!-- Post Type Toggle -->
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Post Type</label>
+                        <div class="flex gap-2">
+                            <button onclick="setPostType('text')" id="type-text" class="flex-1 py-1.5 text-xs font-bold uppercase rounded border border-gray-300 dark:border-gray-600 bg-reddit-blue text-white transition-all">Text Post</button>
+                            <button onclick="setPostType('link')" id="type-link" class="flex-1 py-1.5 text-xs font-bold uppercase rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-transparent text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all">Link Post</button>
+                        </div>
+                    </div>
+
+                    <!-- Link Input (Hidden by default) -->
+                    <div id="link-inputs" class="hidden space-y-2">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Link URL</label>
+                            <input type="text" id="input-url" placeholder="https://www.reddit.com/r/..." class="w-full bg-gray-50 dark:bg-[#272729] border border-gray-200 dark:border-gray-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-reddit-blue dark:text-white" oninput="updatePreview()">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Domain Display</label>
+                                <input type="text" id="input-domain" placeholder="reddit.com" class="w-full bg-gray-50 dark:bg-[#272729] border border-gray-200 dark:border-gray-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-reddit-blue dark:text-white" oninput="updatePreview()">
+                            </div>
+                             <div>
+                                <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Thumbnail URL</label>
+                                <input type="text" id="input-thumbnail" placeholder="https://..." class="w-full bg-gray-50 dark:bg-[#272729] border border-gray-200 dark:border-gray-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-reddit-blue dark:text-white" oninput="updatePreview()">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Link Title (Card Title)</label>
+                            <input type="text" id="input-link-title" placeholder="Original Post Title" class="w-full bg-gray-50 dark:bg-[#272729] border border-gray-200 dark:border-gray-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-reddit-blue dark:text-white" oninput="updatePreview()">
+                        </div>
+                    </div>
+                </div>
+
+                <div id="body-input-container" class="flex-1 flex flex-col min-h-[200px]">
+                    <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Body Text (Markdown)</label>
+                    <textarea id="input-body" class="flex-1 w-full bg-gray-50 dark:bg-[#272729] border border-gray-200 dark:border-gray-700 rounded p-4 text-sm font-mono focus:outline-none focus:border-reddit-blue dark:text-white resize-none" placeholder="Type your markdown here... Paste images (Ctrl+V) directly!" oninput="recordHistory(this.value); updatePreview()">This is a **bold** statement.
+Here is a list:
+* Item 1
+* Item 2
+
+> This is a quote.
+
+And here is some `code` and an image:
+![Cool Image](https://picsum.photos/seed/reddit/600/300)</textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Pane: Live Preview -->
+        <!-- Natural height on mobile (so you scroll to it), Full height scrollable on desktop -->
+        <div class="w-full md:w-1/2 bg-reddit-lightBg dark:bg-black p-2 md:p-6 border-t md:border-t-0 md:h-full md:overflow-y-auto" id="preview-container">
+            <div class="max-w-[700px] mx-auto">
+                
+                <!-- Preview Header -->
+                <div class="flex items-center justify-between mb-4 mt-2 md:mt-0">
+                    <h2 class="text-xs font-bold text-gray-500 uppercase tracking-widest">Live Preview</h2>
+                    <span class="text-xs text-gray-400">Rendered via Marked.js</span>
+                </div>
+
+                <!-- POST PREVIEW CARD -->
+                <div id="preview-post-card" class="bg-white dark:bg-reddit-darkCard border border-gray-300 dark:border-reddit-darkBorder rounded-md overflow-hidden hover:border-gray-400 dark:hover:border-gray-600 transition-colors cursor-pointer">
+                    <div class="flex">
+                        <!-- Vote Column -->
+                        <div class="w-10 bg-gray-50 dark:bg-[#151516] flex flex-col items-center py-2 border-r border-transparent md:bg-transparent md:border-none p-1 shrink-0">
+                            <button class="text-gray-400 hover:text-reddit-orange hover:bg-gray-200 dark:hover:bg-[#272729] w-6 h-6 rounded flex items-center justify-center"><i class="fa-solid fa-arrow-up"></i></button>
+                            <span class="text-xs font-bold my-1 text-black dark:text-[#D7DADC]">14.2k</span>
+                            <button class="text-gray-400 hover:text-reddit-blue hover:bg-gray-200 dark:hover:bg-[#272729] w-6 h-6 rounded flex items-center justify-center"><i class="fa-solid fa-arrow-down"></i></button>
+                        </div>
+
+                        <!-- Content Column -->
+                        <div class="p-2 pt-2 md:p-3 md:pt-2 flex-1 min-w-0">
+                            <!-- Meta Header -->
+                            <div class="flex items-center text-xs text-gray-500 dark:text-reddit-darkTextGray mb-2 overflow-hidden whitespace-nowrap text-ellipsis">
+                                <div class="flex items-center gap-1 font-bold text-black dark:text-[#D7DADC] hover:underline cursor-pointer">
+                                    <span class="w-5 h-5 rounded-full bg-black dark:bg-white flex items-center justify-center text-[10px] text-white dark:text-black"><i class="fa-solid fa-hashtag"></i></span>
+                                    r/<span id="prev-sub">webdev</span>
+                                </div>
+                                <span class="mx-1">•</span>
+                                <span class="hidden sm:inline">Posted by u/<span id="prev-user">preview_user</span></span>
+                                <span class="mx-1 sm:hidden inline">u/<span id="prev-user-mobile">preview_user</span></span>
+                                <span class="mx-1">•</span>
+                                <span class="hover:underline cursor-pointer">5 hours ago</span>
+                            </div>
+
+                            <!-- Title -->
+                            <h1 id="prev-title" class="text-lg font-medium leading-snug mb-2 text-[#222222] dark:text-[#D7DADC]">My Awesome Project Update</h1>
+
+                            <!-- Flair (Fake) -->
+                            <div class="mb-2">
+                                <span class="bg-gray-100 dark:bg-[#343536] text-gray-500 dark:text-gray-300 text-xs px-2 py-0.5 rounded-full font-medium">Discussion</span>
+                            </div>
+
+                            <!-- Link Preview Card (Only visible in Link Mode) -->
+                            <div id="prev-link-card" class="hidden mb-2">
+                                <a href="#" class="block border border-gray-300 dark:border-[#343536] rounded overflow-hidden hover:border-gray-400 dark:hover:border-gray-500 transition-colors group">
+                                    <div class="flex h-24">
+                                        <!-- Thumbnail placeholder / Image -->
+                                        <div id="card-thumbnail-container" class="w-24 sm:w-32 bg-gray-100 dark:bg-[#272729] flex items-center justify-center shrink-0 border-r border-gray-200 dark:border-[#343536] overflow-hidden relative">
+                                            <!-- Icon fallback -->
+                                            <i id="card-icon" class="fa-solid fa-link text-2xl text-gray-400 group-hover:text-reddit-blue transition-colors"></i>
+                                            <!-- Real Image -->
+                                            <img id="card-image" src="" class="hidden absolute inset-0 w-full h-full object-cover" alt="Link Preview">
+                                        </div>
+                                        <!-- Link Info -->
+                                        <div class="p-2 flex flex-col justify-center flex-1 bg-gray-50 dark:bg-[#1A1A1B] min-w-0">
+                                            <h3 id="prev-link-title" class="font-medium text-sm text-black dark:text-[#D7DADC] truncate" title="">Link Title</h3>
+                                            <p id="prev-link-url" class="text-xs text-gray-500 dark:text-gray-400 mt-1 truncate">reddit.com</p>
+                                        </div>
+                                        <!-- External Icon -->
+                                        <div class="w-10 flex items-center justify-center shrink-0 bg-gray-50 dark:bg-[#1A1A1B]">
+                                            <i class="fa-solid fa-up-right-from-square text-xs text-gray-400"></i>
+                                        </div>
+                                    </div>
+                                </a>
+                            </div>
+
+                            <!-- Body -->
+                            <div id="prev-body" class="md-content text-sm text-[#1c1c1c] dark:text-[#D7DADC] pb-2 overflow-hidden break-words">
+                                <!-- Rendered Markdown goes here -->
+                            </div>
+
+                            <!-- Action Bar -->
+                            <div class="flex items-center gap-1 text-gray-500 dark:text-[#818384] text-xs font-bold mt-1">
+                                <button class="flex items-center gap-2 hover:bg-gray-100 dark:hover:bg-[#272729] px-2 py-2 rounded">
+                                    <i class="fa-regular fa-comment-alt text-lg"></i>
+                                    <span>245 Comments</span>
+                                </button>
+                                <button class="flex items-center gap-2 hover:bg-gray-100 dark:hover:bg-[#272729] px-2 py-2 rounded">
+                                    <i class="fa-solid fa-share text-lg"></i>
+                                    <span>Share</span>
+                                </button>
+                                <button class="flex items-center gap-2 hover:bg-gray-100 dark:hover:bg-[#272729] px-2 py-2 rounded">
+                                    <i class="fa-regular fa-bookmark text-lg"></i>
+                                    <span>Save</span>
+                                </button>
+                                <button class="hidden sm:flex items-center gap-2 hover:bg-gray-100 dark:hover:bg-[#272729] px-2 py-2 rounded">
+                                    <i class="fa-solid fa-ellipsis text-lg"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- COMMENT PREVIEW CARD -->
+                <div id="preview-comment-card" class="hidden bg-white dark:bg-reddit-darkCard border border-gray-300 dark:border-reddit-darkBorder rounded-md p-4 pl-0">
+                    <!-- Thread Line Container -->
+                    <div class="flex">
+                        <div class="flex flex-col items-center w-10 shrink-0">
+                            <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center text-white text-xs mb-2">
+                                <i class="fa-regular fa-user"></i>
+                            </div>
+                            <div class="w-0.5 h-full bg-gray-200 dark:bg-[#343536] hover:bg-gray-300 dark:hover:bg-[#505152] cursor-pointer"></div>
+                        </div>
+                        <div class="flex-1">
+                            <div class="flex items-center gap-2 text-xs mb-1.5">
+                                <span class="font-bold text-black dark:text-[#D7DADC] hover:underline cursor-pointer" id="prev-comment-user">preview_user</span>
+                                <span class="text-gray-500 dark:text-gray-400">2 hr. ago</span>
+                            </div>
+                            
+                            <div id="prev-comment-body" class="md-content text-sm text-[#1c1c1c] dark:text-[#D7DADC] break-words">
+                                <!-- Comment body -->
+                            </div>
+
+                            <div class="flex items-center gap-3 text-gray-400 dark:text-[#818384] text-xs font-bold mt-2">
+                                <div class="flex items-center gap-1">
+                                    <button class="hover:text-reddit-orange hover:bg-gray-100 dark:hover:bg-[#272729] p-1 rounded"><i class="fa-solid fa-arrow-up"></i></button>
+                                    <span class="text-black dark:text-[#D7DADC]">42</span>
+                                    <button class="hover:text-reddit-blue hover:bg-gray-100 dark:hover:bg-[#272729] p-1 rounded"><i class="fa-solid fa-arrow-down"></i></button>
+                                </div>
+                                <button class="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-[#272729] px-2 py-1 rounded">
+                                    <i class="fa-regular fa-comment-alt"></i> Reply
+                                </button>
+                                <button class="hover:bg-gray-100 dark:hover:bg-[#272729] px-2 py-1 rounded">Share</button>
+                                <button class="hover:bg-gray-100 dark:hover:bg-[#272729] px-2 py-1 rounded">Report</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Fake Sidebar for Authenticity -->
+                <div class="mt-8 hidden lg:block border border-gray-300 dark:border-reddit-darkBorder rounded-md bg-white dark:bg-reddit-darkCard overflow-hidden">
+                    <div class="h-10 bg-reddit-blue text-white px-3 flex items-center font-bold text-sm">About Community</div>
+                    <div class="p-3">
+                        <div class="flex items-center gap-2 mb-3">
+                            <div class="w-12 h-12 rounded-full bg-black dark:bg-white text-white dark:text-black flex items-center justify-center text-2xl">
+                                <i class="fa-solid fa-hashtag"></i>
+                            </div>
+                            <span class="font-medium text-black dark:text-[#D7DADC]">r/<span id="sidebar-sub">webdev</span></span>
+                        </div>
+                        <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">A community for web developers to share and discuss all things web development.</p>
+                        
+                        <div class="flex gap-8 border-b border-gray-200 dark:border-gray-700 pb-3 mb-3">
+                            <div>
+                                <div class="font-bold text-black dark:text-[#D7DADC]">1.4m</div>
+                                <div class="text-xs text-gray-500">Members</div>
+                            </div>
+                            <div>
+                                <div class="font-bold text-black dark:text-[#D7DADC]">2.4k</div>
+                                <div class="text-xs text-gray-500">Online</div>
+                            </div>
+                        </div>
+
+                        <button class="w-full bg-reddit-blue hover:bg-blue-600 text-white font-bold py-1.5 rounded-full text-sm mb-2">Create Post</button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Init State
+        let currentMode = 'post';
+        let postType = 'text'; // 'text' or 'link'
+
+        // Marked Options
+        marked.setOptions({
+            breaks: true, // Reddit treats newlines as line breaks usually
+            gfm: true
+        });
+
+        // Theme Toggle Logic
+        const themeToggle = document.getElementById('themeToggle');
+        const html = document.documentElement;
+
+        // Check local storage or system preference
+        if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            html.classList.add('dark');
+            html.classList.remove('light');
+        } else {
+            html.classList.add('light');
+            html.classList.remove('dark');
+        }
+
+        themeToggle.addEventListener('click', () => {
+            if (html.classList.contains('dark')) {
+                html.classList.remove('dark');
+                html.classList.add('light');
+                localStorage.theme = 'light';
+            } else {
+                html.classList.remove('light');
+                html.classList.add('dark');
+                localStorage.theme = 'dark';
+            }
+        });
+
+        // --- History System (Undo/Redo) ---
+        const historyStack = [];
+        let historyIndex = -1;
+        const inputBody = document.getElementById('input-body');
+
+        // Save initial state
+        window.addEventListener('DOMContentLoaded', () => {
+            saveState(inputBody.value, true);
+        });
+
+        // Debounce simple typing to avoid too many history states
+        let debounceTimer;
+        function recordHistory(val) {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                saveState(val);
+            }, 500);
+        }
+
+        function saveState(val, force = false) {
+            // Don't save if same as current head
+            if (!force && historyIndex >= 0 && historyStack[historyIndex] === val) return;
+
+            // Truncate future if we are in middle of stack
+            if (historyIndex < historyStack.length - 1) {
+                historyStack.splice(historyIndex + 1);
+            }
+            
+            historyStack.push(val);
+            historyIndex++;
+            
+            // Limit stack size
+            if (historyStack.length > 50) {
+                historyStack.shift();
+                historyIndex--;
+            }
+        }
+
+        function triggerUndo() {
+            if (historyIndex > 0) {
+                historyIndex--;
+                const val = historyStack[historyIndex];
+                inputBody.value = val;
+                updatePreview();
+            }
+        }
+
+        function triggerRedo() {
+            if (historyIndex < historyStack.length - 1) {
+                historyIndex++;
+                const val = historyStack[historyIndex];
+                inputBody.value = val;
+                updatePreview();
+            }
+        }
+
+        // --- Mode Switching ---
+        function setMode(mode) {
+            currentMode = mode;
+            const btnPost = document.getElementById('btn-mode-post');
+            const btnComment = document.getElementById('btn-mode-comment');
+            const postInputs = document.getElementById('post-meta-inputs');
+            
+            const prevPost = document.getElementById('preview-post-card');
+            const prevComment = document.getElementById('preview-comment-card');
+
+            // New: reference the body & link input containers so we can force visibility when needed
+            const bodyContainer = document.getElementById('body-input-container');
+            const linkInputs = document.getElementById('link-inputs');
+
+            if (mode === 'post') {
+                btnPost.classList.add('bg-white', 'dark:bg-gray-600', 'shadow', 'text-black', 'dark:text-white');
+                btnPost.classList.remove('text-gray-600', 'dark:text-gray-400', 'hover:bg-gray-300');
+                
+                btnComment.classList.remove('bg-white', 'dark:bg-gray-600', 'shadow', 'text-black', 'dark:text-white');
+                btnComment.classList.add('text-gray-600', 'dark:text-gray-400', 'hover:bg-gray-300');
+
+                postInputs.style.display = 'block';
+                prevPost.style.display = 'block';
+                prevComment.style.display = 'none';
+
+                // Restore body input visibility according to current postType
+                if (postType === 'link') {
+                    bodyContainer.classList.add('hidden');
+                    linkInputs.classList.remove('hidden');
+                } else {
+                    bodyContainer.classList.remove('hidden');
+                    linkInputs.classList.add('hidden');
+                }
+            } else {
+                btnComment.classList.add('bg-white', 'dark:bg-gray-600', 'shadow', 'text-black', 'dark:text-white');
+                btnComment.classList.remove('text-gray-600', 'dark:text-gray-400', 'hover:bg-gray-300');
+                
+                btnPost.classList.remove('bg-white', 'dark:bg-gray-600', 'shadow', 'text-black', 'dark:text-white');
+                btnPost.classList.add('text-gray-600', 'dark:text-gray-400', 'hover:bg-gray-300');
+
+                postInputs.style.display = 'none';
+                prevPost.style.display = 'none';
+                prevComment.style.display = 'block';
+
+                // Important: always show the body input when in Comment mode
+                bodyContainer.classList.remove('hidden');
+                // hide link-specific inputs while commenting
+                linkInputs.classList.add('hidden');
+            }
+            updatePreview();
+        }
+
+        function setPostType(type) {
+            postType = type;
+            const btnText = document.getElementById('type-text');
+            const btnLink = document.getElementById('type-link');
+            const linkInputs = document.getElementById('link-inputs');
+            const bodyContainer = document.getElementById('body-input-container');
+
+            if (type === 'text') {
+                btnText.classList.replace('bg-white', 'bg-reddit-blue');
+                btnText.classList.replace('text-gray-500', 'text-white');
+                btnText.classList.remove('hover:bg-gray-100', 'dark:bg-transparent', 'dark:hover:bg-gray-800');
+
+                btnLink.classList.replace('bg-reddit-blue', 'bg-white');
+                btnLink.classList.replace('text-white', 'text-gray-500');
+                btnLink.classList.add('hover:bg-gray-100', 'dark:bg-transparent', 'dark:hover:bg-gray-800');
+                
+                linkInputs.classList.add('hidden');
+                bodyContainer.classList.remove('hidden');
+            } else {
+                btnLink.classList.replace('bg-white', 'bg-reddit-blue');
+                btnLink.classList.replace('text-gray-500', 'text-white');
+                btnLink.classList.remove('hover:bg-gray-100', 'dark:bg-transparent', 'dark:hover:bg-gray-800');
+
+                btnText.classList.replace('bg-reddit-blue', 'bg-white');
+                btnText.classList.replace('text-white', 'text-gray-500');
+                btnText.classList.add('hover:bg-gray-100', 'dark:bg-transparent', 'dark:hover:bg-gray-800');
+
+                linkInputs.classList.remove('hidden');
+                bodyContainer.classList.add('hidden');
+            }
+            updatePreview();
+        }
+
+        // --- Markdown Tools ---
+        function insertMD(prefix, suffix) {
+            // Save state BEFORE modification for consistent undo
+            saveState(inputBody.value, true);
+
+            const start = inputBody.selectionStart;
+            const end = inputBody.selectionEnd;
+            const text = inputBody.value;
+            const before = text.substring(0, start);
+            const selection = text.substring(start, end);
+            const after = text.substring(end, text.length);
+
+            const newValue = before + prefix + selection + suffix + after;
+            inputBody.value = newValue;
+            
+            inputBody.focus();
+            inputBody.selectionStart = start + prefix.length;
+            inputBody.selectionEnd = end + prefix.length;
+            
+            // Save state AFTER modification
+            saveState(newValue, true);
+            updatePreview();
+        }
+
+        function insertImage() {
+            const url = prompt("Enter Image URL:", "https://");
+            if (url) {
+                insertMD('![Image Alt Text](', url + ')');
+            }
+        }
+
+        // --- Clipboard Image Paste ---
+        inputBody.addEventListener('paste', function(e) {
+            const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+            for (let index in items) {
+                const item = items[index];
+                if (item.kind === 'file' && item.type.includes('image/')) {
+                    e.preventDefault();
+                    const blob = item.getAsFile();
+                    const reader = new FileReader();
+                    reader.onload = function(event) {
+                        const base64 = event.target.result;
+                        insertMD('![Pasted Image](' + base64 + ')', '');
+                    };
+                    reader.readAsDataURL(blob);
+                }
+            }
+        });
+
+        // --- Keyboard Shortcuts ---
+        inputBody.addEventListener('keydown', (e) => {
+            // Check for Ctrl/Cmd keys
+            if (e.ctrlKey || e.metaKey) {
+                const key = e.key.toLowerCase();
+
+                if (key === 'b') {
+                    e.preventDefault();
+                    insertMD('**', '**');
+                } else if (key === 'i') {
+                    e.preventDefault();
+                    insertMD('*', '*');
+                } else if (key === 'k') {
+                    e.preventDefault();
+                    insertMD('[', '](url)');
+                } else if (key === 'z') {
+                    e.preventDefault();
+                    if (e.shiftKey) {
+                        triggerRedo();
+                    } else {
+                        triggerUndo();
+                    }
+                } else if (key === 'y') {
+                    e.preventDefault();
+                    triggerRedo();
+                } else if (key === 's' && e.shiftKey) { // Ctrl+Shift+S for Spoiler
+                    e.preventDefault();
+                    insertMD('>!', '!<');
+                }
+            }
+        });
+
+        // --- Custom Renderer Logic ---
+        function parseSpoilers(html) {
+            return html.replace(/&gt;!(.*?)!&lt;/g, '<span class="spoiler" onclick="this.classList.toggle(\'revealed\')">$1</span>')
+                       .replace(/>!(.*?)!</g, '<span class="spoiler" onclick="this.classList.toggle(\'revealed\')">$1</span>');
+        }
+
+        function updatePreview() {
+            // Get inputs
+            const sub = document.getElementById('input-sub').value || 'subreddit';
+            const user = document.getElementById('input-user').value || 'username';
+            const title = document.getElementById('input-title').value || 'Post Title';
+            const rawBody = inputBody.value || '';
+            const linkUrl = document.getElementById('input-url').value || 'https://reddit.com';
+            const linkTitle = document.getElementById('input-link-title').value || 'Linked Post Title';
+            const thumbnail = document.getElementById('input-thumbnail').value || '';
+            let domainInput = document.getElementById('input-domain').value || '';
+
+            // Update Text Elements
+            document.getElementById('prev-sub').textContent = sub;
+            document.getElementById('sidebar-sub').textContent = sub;
+            document.getElementById('prev-user').textContent = user;
+            document.getElementById('prev-user-mobile').textContent = user;
+            document.getElementById('prev-comment-user').textContent = user;
+            document.getElementById('prev-title').textContent = title;
+
+            // Handle Post Type Visualization
+            const prevBody = document.getElementById('prev-body');
+            const prevLinkCard = document.getElementById('prev-link-card');
+
+            if (currentMode === 'post' && postType === 'link') {
+                // Link Mode
+                prevBody.style.display = 'none';
+                prevLinkCard.style.display = 'block';
+                
+                // Update Link Card Data
+                document.getElementById('prev-link-title').textContent = linkTitle;
+                
+                // Smart Domain Logic
+                let domain = domainInput;
+                if (!domain && linkUrl) {
+                    try {
+                        domain = new URL(linkUrl).hostname.replace('www.', '');
+                        // If it's empty in input, auto-fill it but don't overwrite if user typed something
+                    } catch(e) {
+                        domain = linkUrl;
+                    }
+                }
+                document.getElementById('prev-link-url').textContent = domain;
+
+                // Thumbnail Logic
+                const cardIcon = document.getElementById('card-icon');
+                const cardImage = document.getElementById('card-image');
+                
+                if (thumbnail) {
+                    cardIcon.classList.add('hidden');
+                    cardImage.classList.remove('hidden');
+                    cardImage.src = thumbnail;
+                } else {
+                    cardIcon.classList.remove('hidden');
+                    cardImage.classList.add('hidden');
+                }
+
+            } else {
+                // Text Mode (or Comment)
+                prevBody.style.display = 'block';
+                prevLinkCard.style.display = 'none';
+
+                // Render Markdown
+                let html = DOMPurify.sanitize(marked.parse(rawBody));
+                html = parseSpoilers(html);
+                
+                prevBody.innerHTML = html;
+                document.getElementById('prev-comment-body').innerHTML = html;
+            }
+        }
+
+        // Initial render
+        updatePreview();
+
+    </script>
+</body>
+</html>
